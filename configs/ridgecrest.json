@@ -1,0 +1,36 @@
+{
+  "name": "ridgecrest",
+  "description": "2019 Ridgecrest, California: Mw 6.4 (4 Jul) and Mw 7.1 (6 Jul). Labels: aftershocks of both, after the Mw 7.1, ComCat M>=2.5.",
+  "mainshock": {
+    "time": "2019-07-06 03:19:53.040",
+    "lat": 35.7695, "lon": -117.599333, "depth_km": 8.0,
+    "source": "Mw 7.1 hypocentre, USGS ComCat ci38457511"
+  },
+  "sources": [
+    {
+      "name": "Mw 7.1, USGS finite-fault model (Hayes, NEIC)",
+      "format": "fsp",
+      "file": "data/raw/usgs_ffm_ci38457511_M7.1.fsp",
+      "min_fraction": 0.02,
+      "subdivide": [5, 2]
+    },
+    {
+      "name": "Mw 6.4, uniform slip (trace fitted to aftershocks; length 18 km, DuRoss et al. 2020)",
+      "format": "rectangle",
+      "start_lat": 35.59729, "start_lon": -117.61092,
+      "finish_lat": 35.71306, "finish_lon": -117.47146,
+      "top_km": 0.0, "bottom_km": 12.0, "dip": 90.0,
+      "rake": 0.0, "slip_m": 0.725, "cell_km": 1.0
+    }
+  ],
+  "catalogue": {
+    "file": "data/raw/comcat_ridgecrest_aftershocks_M2.5_2019-2020.csv",
+    "time_col": "time", "lat_col": "latitude", "lon_col": "longitude", "depth_col": "depth",
+    "window_days": 355,
+    "source": "USGS ComCat, M>=2.5, 35.3-36.3 N, 118.1-117.1 W"
+  },
+  "grid": {"x_km": [-45.0, 45.0], "y_km": [-50.0, 57.5], "depth_km": [0.0, 15.0], "cell_km": 2.5, "block_km": 10.0},
+  "receiver": {"strike": 139.0, "dip": 85.0, "rake": 180.0, "mu_eff": 0.4},
+  "elastic": {"E_Pa": 8.0e10, "nu": 0.25},
+  "split_days": 7
+}

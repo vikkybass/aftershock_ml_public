@@ -4,7 +4,7 @@ make_features.py - build a model-ready dataset for one aftershock sequence:
 
     python scripts/make_features.py configs/tewksbury.json [--check-okada]
 
-Everything comes from the JSON config: the published slip model, the published
+Everything comes from the JSON config: the published slip model(s), the published
 aftershock catalogue, the grid and the receiver orientation. Nothing else is read.
 
 Each grid cell is one EXAMPLE with 5 FEATURES:
@@ -59,33 +59,98 @@ def to_local_km(lat, lon, lat0, lon0):
 
 
 # ---------------------------------------------------------------- slip models
-def source_plane_grid(cfg, hypo_km, mu):
-    """Slip on square cells of a planar grid, coordinates along strike / up dip (km)
-    relative to the hypocentre (e.g. a digitized figure). Returns triangles (m) and
-    slip vectors (strike-slip, dip-slip, opening) in m, as cutde expects."""
-    sm = cfg["slip_model"]
-    H = pd.read_csv(os.path.join(ROOT, sm["file"]))
-    H = H[H[sm["slip_col"]] > sm.get("min_fraction", 0.0) * H[sm["slip_col"]].max()].copy()
-    dx = sm["cell_km"]
-    slip = H[sm["slip_col"]].values
-    if "M0" in cfg["mainshock"]:                                  # rescale to the published moment
-        slip = slip * cfg["mainshock"]["M0"] / (mu * slip.sum() * (dx * 1e3) ** 2)
-    s, up, _ = fault_vectors(sm["strike"], sm["dip"])
-    rk = np.radians(sm["rake"])
+# Every reader returns (triangles in m, shape (n, 3, 3); slip vectors in m, shape (n, 3) as
+# (strike-slip, dip-slip, opening); info dict). Rectangular cells are split into two triangles
+# with the vertex order checked against Okada (1992) DC3D (see --check-okada).
+def _cells_to_tris(centres_km, strike, dip, rakes, slips, len_km, wid_km):
+    s, up, _ = fault_vectors(strike, dip)
     tris, vec = [], []
-    for a, b, u in zip(H[sm["along_strike_col"]].values, H[sm["up_dip_col"]].values, slip):
-        c = hypo_km + a * s + b * up
-        A, B = c - dx / 2 * s - dx / 2 * up, c + dx / 2 * s - dx / 2 * up
-        C, D = c + dx / 2 * s + dx / 2 * up, c - dx / 2 * s + dx / 2 * up
+    for c, rk, u in zip(centres_km, np.radians(rakes), slips):
+        A, B = c - len_km / 2 * s - wid_km / 2 * up, c + len_km / 2 * s - wid_km / 2 * up
+        C, D = c + len_km / 2 * s + wid_km / 2 * up, c - len_km / 2 * s + wid_km / 2 * up
         v = [u * np.cos(rk), u * np.sin(rk), 0.0]
         tris += [[A, B, C], [A, C, D]]
         vec += [v, v]
-    info = dict(n_cells=len(H), max_slip_m=float(slip.max()),
-                moment_Nm=float(mu * slip.sum() * (dx * 1e3) ** 2))
-    return np.array(tris) * 1e3, np.array(vec), info
+    return np.array(tris) * 1e3, np.array(vec)
 
 
-SLIP_READERS = {"plane_grid": source_plane_grid}      # add "fsp" (SRCMOD / USGS) for Ridgecrest
+def _subdivide(centres, strike, dip, len_km, wid_km, n_s, n_d):
+    """Split each len x wid cell into n_s x n_d smaller cells (same slip)."""
+    s, up, _ = fault_vectors(strike, dip)
+    a = (np.arange(n_s) + 0.5) / n_s - 0.5
+    b = (np.arange(n_d) + 0.5) / n_d - 0.5
+    offs = np.array([i * len_km * s + j * wid_km * up for i in a for j in b])
+    return (centres[:, None, :] + offs[None, :, :]).reshape(-1, 3), len(offs)
+
+
+def source_plane_grid(src, ctx):
+    """Slip on square cells of a planar grid, coordinates along strike / up dip (km)
+    relative to the hypocentre (e.g. a digitized figure)."""
+    H = pd.read_csv(os.path.join(ROOT, src["file"]))
+    H = H[H[src["slip_col"]] > src.get("min_fraction", 0.0) * H[src["slip_col"]].max()].copy()
+    dx = src["cell_km"]
+    slip = H[src["slip_col"]].values
+    if "M0" in src:                                               # rescale to the published moment
+        slip = slip * src["M0"] / (ctx["mu"] * slip.sum() * (dx * 1e3) ** 2)
+    s, up, _ = fault_vectors(src["strike"], src["dip"])
+    centres = (ctx["hypo"][None, :] + H[src["along_strike_col"]].values[:, None] * s
+               + H[src["up_dip_col"]].values[:, None] * up)
+    tris, vec = _cells_to_tris(centres, src["strike"], src["dip"], np.full(len(H), src["rake"]),
+                               slip, dx, dx)
+    return tris, vec, dict(n_cells=len(H), max_slip_m=float(slip.max()),
+                           moment_Nm=float(ctx["mu"] * slip.sum() * (dx * 1e3) ** 2))
+
+
+def _fsp_header(text, key):
+    import re
+    m = re.search(rf"{key}\s*=\s*([-0-9.eE+]+)", text)
+    return float(m.group(1)) if m else None
+
+
+def source_fsp(src, ctx):
+    """SRCMOD / USGS finite-fault file (.fsp), single planar segment: subfault centres
+    (LAT LON Z) with SLIP (m) and RAKE; strike, dip, Dx, Dz from the header."""
+    path = os.path.join(ROOT, src["file"])
+    text = open(path).read()
+    strike, dip = _fsp_header(text, "STRK"), _fsp_header(text, "DIP")
+    dx, dz = _fsp_header(text, "Dx"), _fsp_header(text, "Dz")
+    assert _fsp_header(text, "Nsg") in (None, 1), "only single-segment .fsp files are supported"
+    rows = [l.split() for l in text.splitlines() if l.strip() and not l.lstrip().startswith("%")]
+    F = pd.DataFrame([r[:7] for r in rows], columns=["lat", "lon", "x", "y", "z", "slip", "rake"]).astype(float)
+    F = F[F.slip > src.get("min_fraction", 0.0) * F.slip.max()]
+    x, y = to_local_km(F.lat.values, F.lon.values, ctx["lat0"], ctx["lon0"])
+    centres = np.c_[x, y, -F.z.values]
+    n_s, n_d = src.get("subdivide", [1, 1])
+    centres, k = _subdivide(centres, strike, dip, dx, dz, n_s, n_d)
+    slip, rake = np.repeat(F.slip.values, k), np.repeat(F.rake.values, k)
+    tris, vec = _cells_to_tris(centres, strike, dip, rake, slip, dx / n_s, dz / n_d)
+    m0 = ctx["mu"] * float((F.slip * dx * dz).sum()) * 1e6
+    return tris, vec, dict(n_cells=len(F), max_slip_m=float(F.slip.max()), moment_Nm=m0,
+                           strike=strike, dip=dip)
+
+
+def source_rectangle(src, ctx):
+    """Uniform slip on a rectangle given by the map trace of its top edge (start -> finish,
+    dipping to the right), top and bottom depth (km), dip, rake and slip (m)."""
+    xs, ys = to_local_km(src["start_lat"], src["start_lon"], ctx["lat0"], ctx["lon0"])
+    xf, yf = to_local_km(src["finish_lat"], src["finish_lon"], ctx["lat0"], ctx["lon0"])
+    strike = np.degrees(np.arctan2(xf - xs, yf - ys)) % 360
+    dip = src["dip"]
+    length = float(np.hypot(xf - xs, yf - ys))
+    width = (src["bottom_km"] - src["top_km"]) / np.sin(np.radians(dip))
+    s, up, _ = fault_vectors(strike, dip)
+    top_mid = np.array([(xs + xf) / 2, (ys + yf) / 2, -src["top_km"]])
+    centre = top_mid - width / 2 * up
+    d = src.get("cell_km", 1.0)
+    n_s, n_d = max(1, round(length / d)), max(1, round(width / d))
+    centres, _ = _subdivide(centre[None, :], strike, dip, length, width, n_s, n_d)
+    tris, vec = _cells_to_tris(centres, strike, dip, np.full(len(centres), src["rake"]),
+                               np.full(len(centres), src["slip_m"]), length / n_s, width / n_d)
+    return tris, vec, dict(n_cells=len(centres), max_slip_m=src["slip_m"], strike=float(strike),
+                           moment_Nm=ctx["mu"] * src["slip_m"] * length * width * 1e6)
+
+
+SLIP_READERS = {"plane_grid": source_plane_grid, "fsp": source_fsp, "rectangle": source_rectangle}
 
 
 # ---------------------------------------------------------------- stresses
@@ -149,9 +214,16 @@ def build(cfg, check_okada=False):
     if check_okada:
         okada_check(E, nu, rc["strike"], rc["dip"], rc["rake"])
 
-    tris, slip, info = SLIP_READERS[cfg["slip_model"]["format"]](cfg, hypo, mu)
-    print(f"source: {info['n_cells']} cells, max slip {info['max_slip_m']:.2f} m, "
-          f"M0 {info['moment_Nm']:.2e} N m")
+    ctx = dict(mu=mu, lat0=lat0, lon0=lon0, hypo=hypo)
+    sources = cfg["sources"] if "sources" in cfg else [cfg["slip_model"]]
+    tris, slip = [], []
+    for src in sources:
+        t, v, info = SLIP_READERS[src["format"]](src, ctx)
+        tris.append(t); slip.append(v)
+        print(f"source {src.get('name', src['format'])}: {info['n_cells']} cells, "
+              f"max slip {info['max_slip_m']:.2f} m, M0 {info['moment_Nm']:.2e} N m "
+              f"(Mw {2 / 3 * (np.log10(info['moment_Nm']) - 9.1):.2f})")
+    tris, slip = np.concatenate(tris), np.concatenate(slip)
 
     g = cfg["grid"]; dx = g["cell_km"]
     xs = np.arange(g["x_km"][0], g["x_km"][1], dx) + dx / 2
@@ -175,8 +247,10 @@ def build(cfg, check_okada=False):
     c = cfg["catalogue"]
     A = pd.read_csv(os.path.join(ROOT, c["file"]))
     t0 = pd.Timestamp(ms["time"])
-    A["days"] = (pd.to_datetime(A[c["time_col"]]) - t0).dt.total_seconds() / 86400
+    A["days"] = (pd.to_datetime(A[c["time_col"]], utc=True).dt.tz_localize(None) - t0).dt.total_seconds() / 86400
     A = A[(A.days > 0) & (A.days <= c["window_days"])]
+    if "min_mag" in c:
+        A = A[A[c["mag_col"]] >= c["min_mag"]]
     A["x"], A["y"] = to_local_km(A[c["lat_col"]], A[c["lon_col"]], lat0, lon0)
     A["z"] = A[c["depth_col"]]
     inside = ((A.x >= g["x_km"][0]) & (A.x < g["x_km"][1]) & (A.y >= g["y_km"][0]) &
