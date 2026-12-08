@@ -17,17 +17,19 @@ Each 0.5 km cell of a 12 × 12 × 8 km volume around the rupture is one example:
 | | All five features, one neuron | 0.81 (0.70–0.88) |
 | [`02_one_hidden_layer`](notebooks/02_one_hidden_layer.ipynb) | One tanh hidden layer (n_h = 2) | 0.84 (0.76–0.89) |
 | [`03_deep_network`](notebooks/03_deep_network.ipynb) | Deep ReLU networks, 1–4 hidden layers; `[5, 4, 1]` chosen | **0.84 (0.76–0.89)** |
+| [`04_regularization`](notebooks/04_regularization.ipynb) | Deep network `[5, 32, 16, 8, 4, 1]` with L2 or dropout; L2 λ = 30 chosen | 0.84 (0.75–0.89) |
 
 **What the networks learned**
 - **Distance to the rupture is the best single predictor**; the signed Coulomb stress change (ΔCFS) alone is weak (0.60).
 - **The size of the stress change matters more than its sign.** With a hidden layer, ΔCFS alone rises from 0.60 to 0.79: the fraction of cells with aftershocks is V-shaped in ΔCFS (55% below −0.3 MPa, 67% above +0.3 MPa, ~2% near zero). At a given size, a positive sign still roughly doubles the rate.
 - **One small hidden layer gives a small but real gain** (+0.03 AUC over one neuron; significant for the ReLU network, borderline for the tanh one). **More layers add nothing**, and they begin to overfit: train AUC rises with depth while test AUC stays flat.
+- **Regularization cures overfitting but adds no skill.** L2 and dropout close the deep network's train–validation gap (0.14 → 0.015 with L2, λ = 30) and rescue its hardest cross-validation fold (0.62 → 0.72), but the regularized network only matches the small one (−0.008, 95%: −0.021 to +0.004).
 - **Initialization matters** in deep networks: with `randn × 0.01` weights the deepest network stalls at the cost of predicting the average rate; He initialization fixes it.
-- The limit is the **information in five static-stress features from one sequence**, not the model. Further gains need new information: more sequences and the timing of aftershocks.
+- The limit is the **information in five static-stress features from one sequence**, not the model: no network, however large or regularized, fits even the training cells beyond an AUC of about 0.88. Further gains need new information: more sequences and the timing of aftershocks.
 
 ## Data
 
-Built from published sources only (`data/raw/README.md`):
+**Tewksbury**, built from published sources only (`data/raw/README.md`):
 - **Slip model:** Han et al. (2024), digitized from their Fig. 4a, on their preferred fault plane (strike 13°, dip 45°, rake 172°), at the Beaucé et al. (2025) hypocentre.
 - **Stresses:** elastic half-space, triangular dislocations (`cutde`; Nikkhoo & Walter 2015), E = 80 GPa, ν = 0.25.
 - **Features:** ΔCFS on planes parallel to the fault (μ′ = 0.4), maximum shear-stress change, von Mises stress change, sum of |stress-change components|, distance to the nearest slipping element.
@@ -40,7 +42,9 @@ Built from published sources only (`data/raw/README.md`):
 python scripts/make_features.py configs/tewksbury.json
 ```
 
-The builder is driven entirely by a JSON config (slip model, catalogue, grid, receiver orientation), so other sequences only need a new config.
+The builder is driven entirely by a JSON config (slip models, catalogue, grid, receiver orientation), so other sequences only need a new config. It reads digitized slip grids, SRCMOD/USGS `.fsp` finite-fault files and uniform rectangular faults.
+
+**Ridgecrest (2019, Mw 6.4 and 7.1), for the transfer test:** USGS finite-fault model of the Mw 7.1, a uniform-slip fault for the Mw 6.4, ComCat M ≥ 2.5 aftershocks for 355 days after the Mw 7.1, 2.5 km cells (9,288 cells, 491 with aftershocks): `data/ridgecrest/`, built with `configs/ridgecrest.json`. A first look already shows why the transfer test is interesting: the size of the stress change predicts aftershock cells in both sequences (|ΔCFS| AUC 0.77 and 0.78), but the signed ΔCFS on mainshock-parallel receivers works the opposite way at Ridgecrest (AUC 0.63 at Tewksbury, 0.31 at Ridgecrest).
 
 ## How to run
 
@@ -57,9 +61,10 @@ Shared helpers (data loading, preprocessing, ROC AUC, block bootstrap, plots, ba
 1. Phase 1: one neuron (done)
 2. Phase 1b: one hidden layer (done)
 3. Phase 1c: deep networks (done)
-4. Phase 2: regularization (L2, dropout) and optimization (Adam), following Course 2
-5. Transfer test: train on Tewksbury, test on the 2019 Ridgecrest, California, sequence; then other sequences
-6. Later: neural point-process models of aftershock timing, compared with ETAS
+4. Phase 2a: regularization, L2 and dropout (done)
+5. Phase 2b: optimization (mini-batch, momentum, Adam) and a TensorFlow version of the network
+6. Transfer test: train on Tewksbury, test on the 2019 Ridgecrest, California, sequence (dataset built: `data/ridgecrest/`); then other sequences
+7. Later: neural point-process models of aftershock timing, compared with ETAS
 
 ## References
 
