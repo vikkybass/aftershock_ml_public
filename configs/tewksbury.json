@@ -1,0 +1,28 @@
+{
+  "name": "tewksbury",
+  "description": "2024-04-05 Mw 4.8 Tewksbury, New Jersey. Slip: Han et al. (2024) Fig. 4a, digitized, on their NP1. Catalogue: Beauce et al. (2025).",
+  "mainshock": {
+    "time": "2024-04-05 14:23:20.530",
+    "lat": 40.695919, "lon": -74.773071, "depth_km": 3.995,
+    "M0": 2.01e16,
+    "source": "hypocentre: Beauce et al. (2025) catalogue; M0: Han et al. (2024)"
+  },
+  "slip_model": {
+    "format": "plane_grid",
+    "file": "data/raw/han2024_fig4a_slip_digitized.csv",
+    "along_strike_col": "x_strike_km", "up_dip_col": "z_updip_km", "slip_col": "slip_m",
+    "cell_km": 0.1, "min_fraction": 0.02,
+    "strike": 13.0, "dip": 45.0, "rake": 172.0,
+    "source": "Han et al. (2024) NP1 13/45/172; grid centred on the hypocentre (their Fig. 4a)"
+  },
+  "catalogue": {
+    "file": "data/raw/beauce2025_tewksbury_catalog.csv",
+    "time_col": "origin_time", "lat_col": "latitude", "lon_col": "longitude", "depth_col": "depth",
+    "window_days": 74,
+    "source": "Beauce et al. (2025), doi:10.5281/zenodo.14058325"
+  },
+  "grid": {"x_km": [-4.75, 7.25], "y_km": [-6.25, 5.75], "depth_km": [2.0, 10.0], "cell_km": 0.5, "block_km": 2.0},
+  "receiver": {"strike": 13.0, "dip": 45.0, "rake": 172.0, "mu_eff": 0.4},
+  "elastic": {"E_Pa": 8.0e10, "nu": 0.25},
+  "split_days": 7
+}

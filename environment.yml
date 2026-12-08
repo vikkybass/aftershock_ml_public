@@ -1,0 +1,13 @@
+name: aftershock-ml
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - matplotlib
+  - jupyterlab
+  - pip
+  - pip:
+      - cutde          # only needed to rebuild datasets (scripts/make_features.py)
+      # - okada_wrapper  # optional: python scripts/make_features.py <config> --check-okada

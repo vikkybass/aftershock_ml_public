@@ -1,0 +1,6 @@
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+.DS_Store
+# raw catalogue: download from Zenodo (see data/raw/README.md)
+data/raw/beauce2025_tewksbury_catalog.csv
