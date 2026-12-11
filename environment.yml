@@ -10,4 +10,6 @@ dependencies:
   - pip
   - pip:
       - cutde          # only needed to rebuild datasets (scripts/make_features.py)
+      - tensorflow==2.16.2; sys_platform == "darwin" and platform_machine == "x86_64"
+      - tensorflow>=2.16.2; sys_platform != "darwin" or platform_machine != "x86_64"
       # - okada_wrapper  # optional: python scripts/make_features.py <config> --check-okada

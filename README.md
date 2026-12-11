@@ -1,6 +1,6 @@
 # aftershock-ml
 
-Can a neural network tell **where aftershocks will occur** from the stress change of the mainshock? This project answers that step by step, from a single neuron to deeper networks. It was built alongside the DeepLearning.AI Deep Learning Specialization: every model, gradient, and metric is written from scratch in numpy, and each phase uses what the course has just taught.
+Can a neural network tell **where aftershocks will occur** from the stress change of the mainshock? This project explores that question step by step alongside the DeepLearning.AI Deep Learning Specialization. The first four notebooks implement models, gradients, and metrics in NumPy. The optimization notebook ports the small ReLU network to TensorFlow/Keras.
 
 The first case study is the **5 April 2024 Mw 4.8 Tewksbury, New Jersey, earthquake**, a well-recorded sequence in the interior of a continent. It repeats the test of DeVries et al. (2018) and Mignan & Broccardo (2019), where one neuron matched a deep network on global data, on a single sequence with careful validation.
 
@@ -18,6 +18,7 @@ Each 0.5 km cell of a 12 × 12 × 8 km volume around the rupture is one example:
 | [`02_one_hidden_layer`](notebooks/02_one_hidden_layer.ipynb) | One tanh hidden layer (n_h = 2) | 0.84 (0.76–0.89) |
 | [`03_deep_network`](notebooks/03_deep_network.ipynb) | Deep ReLU networks, 1–4 hidden layers; `[5, 4, 1]` chosen | **0.84 (0.76–0.89)** |
 | [`04_regularization`](notebooks/04_regularization.ipynb) | Deep network `[5, 32, 16, 8, 4, 1]` with L2 or dropout; L2 λ = 30 chosen | 0.84 (0.75–0.89) |
+| [`06_tensorflow_adam`](notebooks/06_tensorflow_adam.ipynb) | Keras `[5, 4, 1]` with mini-batch Adam | 0.846 (0.764–0.898) |
 
 **What the networks learned**
 - **Distance to the rupture is the best single predictor**; the signed Coulomb stress change (ΔCFS) alone is weak (0.60).
@@ -25,6 +26,7 @@ Each 0.5 km cell of a 12 × 12 × 8 km volume around the rupture is one example:
 - **One small hidden layer gives a small but real gain** (+0.03 AUC over one neuron; significant for the ReLU network, borderline for the tanh one). **More layers add nothing**, and they begin to overfit: train AUC rises with depth while test AUC stays flat.
 - **Regularization cures overfitting but adds no skill.** L2 and dropout close the deep network's train–validation gap (0.14 → 0.015 with L2, λ = 30) and rescue its hardest cross-validation fold (0.62 → 0.72), but the regularized network only matches the small one (−0.008, 95%: −0.021 to +0.004).
 - **Initialization matters** in deep networks: with `randn × 0.01` weights the deepest network stalls at the cost of predicting the average rate; He initialization fixes it.
+- **The TensorFlow port reproduces the NumPy benchmark closely.** Adam reached 0.846 test AUC versus 0.842 for the NumPy network. The paired gain was small (+0.003, 95% interval +0.000 to +0.008, rounded).
 - The limit is the **information in five static-stress features from one sequence**, not the model: no network, however large or regularized, fits even the training cells beyond an AUC of about 0.88. Further gains need new information: more sequences and the timing of aftershocks.
 
 ## Data
@@ -62,7 +64,7 @@ Shared helpers (data loading, preprocessing, ROC AUC, block bootstrap, plots, ba
 2. Phase 1b: one hidden layer (done)
 3. Phase 1c: deep networks (done)
 4. Phase 2a: regularization, L2 and dropout (done)
-5. Phase 2b: optimization (mini-batch, momentum, Adam) and a TensorFlow version of the network
+5. Phase 2b: [TensorFlow and optimization](notebooks/06_tensorflow_adam.ipynb), comparing mini-batch gradient descent, momentum, and Adam with spatial block cross-validation (done)
 6. Transfer test: train on Tewksbury, test on the 2019 Ridgecrest, California, sequence (dataset built: `data/ridgecrest/`); then other sequences
 7. Later: neural point-process models of aftershock timing, compared with ETAS
 
